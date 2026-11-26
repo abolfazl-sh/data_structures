@@ -340,57 +340,68 @@ Lemma queue_spec (v : val) (root head tail : loc) (γ : gname) (xs : list val):
  enq v (#head, #tail)
  {{{RET #(); isQueue root head tail γ (xs ++ [v])}}}.
 Proof.
+  (*the iris convert the Hoare triple logic to the form of: 
+  [□( ∀ Φ, P -∗ ▷ (∀ r0 .. rn, Q -∗ Φ v) -∗ WP e {{v, Φ v }})]*)
     iIntros "%φ HQ HQV".
     unfold enq.
-    wp_pures.
+    wp_pure.
+    wp_pure.
+
+(*{isQueue root head tail γ xs}
+   let: "queue" := (#head, #tail)
+  {isQueue root head tail γ xs}*)
+    wp_let.
+
 (*
 PROGRAM LINE: let: "n" := node "value" in
-PRE:
-- The enqueue proof has the queue predicate HQ.
-- `node_spec` requires only True.
-ACTION:
-- Allocate the new node n.
-POST:
-- Hn gives n ↦ v and (n+1) ↦ NONE.
-- These resources are kept private until the successful linking CAS.
+  {isQueue root head tail γ xs}
+    let: "n" := node v
+  {isQueue root head tail γ xs * node v}
+
 *)
     wp_apply node_spec.
     {done. }
     iIntros "%n Hn".
-    wp_pures.
     iDestruct "Hn" as "[Hn1 Hn2]".
     iDestruct "HQ" as "[#Hinv Hfrag]".
+    wp_let.
+
 (*
-PROGRAM STRUCTURE: recursive `insert` loop
-PRE:
-- Persistent queue invariant Hinv.
-- Ghost fragment Hfrag describing abstract xs.
-- New node resources Hn1/Hn2.
-ACTION:
-- Establish a Löb induction hypothesis for retries of `insert`.
-POST:
-- Any interference branch can restart while preserving exactly the resources
-  needed for another iteration.
+Program Line: let: "tail" := Snd (#head, #tail)
+  {isQueue root head tail γ xs}
+    let: "tail" := Snd (#head, #tail)
+  {isQueue root head tail γ xs}
 *)
+    wp_pure.
+    wp_let.
+
+(*
+Program Line: rec: "insert" <> 
+  {isQueue root head tail γ xs}
+      rec: "insert"
+  {isQueue root head tail γ xs}
+*)
+    wp_pure.
+    wp_pure.
     iLöb as "IH" forall "Hfrag HQV Hn1 Hn2".
+
 (*
 PROGRAM LINE: let: "last" := !"tail" in
-PRE:
-- Must open Hinv to obtain ownership of tail ↦ #td1 before loading it.
-- The invariant also exposes the current concrete list decomposition.
-ACTION:
-- Read tail, so program variable `last` becomes td1.
-POST:
-- Record Hpre = isList root td1 (gone1 ++ ys1). This persistent prefix is later
-  used to prove that the old tail value td1 remains reachable even if the queue
-  changes before the next atomic step.
-- Close the invariant unchanged.
+  {isQueue root head tail γ xs}
+    let: "last" := ! #tail
+  {isQueue root head tail γ xs}
+To read the tail value from memory, we need to open the invariant that contains it.
+When we read the value of tail from invariant(load it from memory)
+we need to close it. To close the invariant, we need to own all the resources that protected by invariant. 
+This help Iris that to know we are the only thread that have access to that invariant right now.
+We are allowed to do one actual step(on line execution of code from the acutal program) why?
+Because: the invariant help us to show the access to shared memory will be safe, so if in logic level, if I want to do more than one step
+it means that we used lock so the Iris doesn't let us to do more than one step when the invariant is open.
 *)
-    (*loading last*)
     wp_bind(! #tail)%E.
     iInv "Hinv" as (hd1 td1 l1 d1 lv1 gone1 ys1 zs1 xs1)
     "(>Hhead1 & >Htail1 & >#HLt1 & >#HLl1 & >#Hgone1 & >#Hlast1 & >HNl1 & >%Hdx1 & >Hown1)" "Hclose1".
-    wp_load.
+    wp_load. (*The acutal line of running the code to load tail from memory*)
     iDestruct (isList_app with "Hgone1 HLt1") as "#Hpre".
     iMod ("Hclose1" with "[Hhead1 Htail1 HNl1 Hown1]") as "_".
     {
@@ -401,24 +412,18 @@ POST:
      iPureIntro. exact.
     }
     iModIntro.
+    wp_let.
+
 (*
 PROGRAM LINE: let: "next" := !("last" +ₗ #1) in
-PRE:
-- `last` is the previously read td1.
-- Need to justify what may currently be stored in td1.next despite interference.
-- Hpre proves root reaches td1; the newly opened invariant gives the current full
-  chain root--l2 and l2.next = NONE.
-ACTION:
-- `reach_last` classifies td1 as either the current physical last node l2 or a node
-  with a persistent SOME successor.
-POST:
-- Case A: td1 = l2, so the load returns NONE.
-- Case B: td1.next = SOME n0, so the load returns SOME n0.
-These are exactly the two algorithmic branches for `next`.
+  {isQueue root head tail γ xs}
+    let: "next" := !("last" +ₗ #1)
+  {isQueue root head tail γ xs}
+here we need to read the node after the last. It will make two cases: 
+  1- the next node is null so the tail is the actual last node
+  2- the next node is not null so the tial is not the last node
 *)
-    (*loading the next of the last*)
-    wp_let.
-    wp_pures.
+    wp_pure.
     wp_bind(! #(td1 +ₗ 1))%E.
         iInv "Hinv" as (hd2 td2 l2 d2 lv2 gone2 ys2 zs2 xs2)
     "(>Hhead2 & >Htail2 & >#HLt2 & >#HLl2 & >#Hgone2 & >#Hlast2 & >HNl2 & >%Hdx2 & >Hown2)" "Hclose2".
@@ -428,7 +433,7 @@ These are exactly the two algorithmic branches for `next`.
     iDestruct(reach_last with "Hchain HR HNl2") as "[Hl2 Hcases]".
     iDestruct "Hcases" as "[%Heq | Hnext]".
     + rewrite Heq.
-      wp_load.
+      wp_load. (*this is the point we are loading data (the actual running of the code)*)
       iMod ("Hclose2" with "[Hhead2 Htail2 Hl2 Hown2]") as "_".
         {
         iNext. rewrite /queueInv.
@@ -441,21 +446,16 @@ These are exactly the two algorithmic branches for `next`.
       wp_let.
 (*
 PROGRAM LINE: if: "last" = !"tail" then ... else retry
-PRE:
-- `last` is still the snapshot td1.
-ACTION:
-- Re-read the shared tail and compare it with the snapshot.
-POST:
-- Equal branch: the snapshot passed the Michael–Scott validation check, so the
-  proof may reason about the following CAS using that equality.
-- Unequal branch: another thread moved tail; no queue update is performed by this
-  iteration, so invoke IH and retry with the same ghost fragment/new node.
+  {isQueue root head tail γ xs}
+      if: "last" = !"tail"
+  {isQueue root head tail γ xs}
+  We need to read the value of tail and check if it is equal to "last" = !"tail" or not. 
+
 *)
-    (*last is equal to tail condition(first condition)*)
     wp_bind(! #tail)%E.
     iInv "Hinv" as (hd3 td3 l3 d3 lv3 gone3 ys3 zs3 xs3)
         "(>Hhead3 & >Htail3 & >#HLt3 & >#HLl3 & >#Hgone3 & >#Hlast3 & >HNl3 & >%Hdx3 & >Hown3)" "Hclose3".
-    wp_load.
+    wp_load. (*the actual step of running the program*)
     iMod ("Hclose3" with "[Hhead3 Htail3 HNl3 Hown3]") as "_".
       {
       iNext. rewrite /queueInv.
@@ -466,30 +466,27 @@ POST:
       }
     iModIntro.
     wp_op.
+(* Program Line : if: "last" = !"tail" 
+  {isQueue root head tail γ xs}
+      if: "last" = !"tail" (this a logic intermediate step to check if the #l2 = #td3)
+  {isQueue root head tail γ xs}
+  we will do a case analyises if the #l2 = #td3 is true or not true
+*)
     case_bool_decide as HT13eq.
-      (*if "last" = !"tail"*)
+      (*if "last" = !"tail" is true*)
       - rewrite HT13eq.
         wp_pures.
 (*
 PROGRAM LINE: CAS ("last" +ₗ #1) "next" (SOME "n")
-This is the important enqueue CAS.
-PRE:
-- We are in the validated branch `last = current tail`.
-- In the success subcase, `reach_last` proves this `last` is also the physical last
-  l4 and therefore l4.next currently contains NONE.
-- Hn1/Hn2 describe the new node n, whose next is still NONE.
-ACTION:
-- CAS old-last.next from NONE to SOME n.
-POST ON SUCCESS:
-- n is now reachable from the queue. This is the enqueue linearization point.
-- The abstract ghost list must change from xs to xs ++ [v].
-- The old last.next fact is made persistent, and the invariant is rebuilt with n
-  as the new physical last node and v as its stored last value.
-POST ON FAILURE:
-- A persistent SOME successor proves another thread linked first. The invariant is
-  closed unchanged and the loop retries; our node n is still private and reusable.
+  {isQueue root head tail γ xs}
+      CAS ("last" +ₗ #1) "next" (SOME "n")
+  {isQueue root head tail γ xs ++ [v]}
+After successful CAS, the  this line of code, the new node should be added to the list 
+How we will prove that the new node is added to queue?
+we should update the xs inside of the invarient too. If we succefully update the list from xs to xs::v + and close the invariant,
+we could claim that the the v was added to the list.
+
 *)
-        (*first CAS (the case will be sucessful)*)
         wp_bind(CmpXchg #(td3 +ₗ 1) (InjLV #()) (InjRV #n))%E.
         iInv "Hinv" as (hd4 td4 l4 d4 lv4 gone4 ys4 zs4 xs4)
         "(>Hhead4 & >Htail4 & >#HLt4 & >#HLl4 & >#Hgone4 & >#Hlast4 & >HNl4 & >%Hdx4 & >Hown4)" "Hclose4".
@@ -497,22 +494,20 @@ POST ON FAILURE:
         iDestruct (isList_app with "Hrt4 HLl4") as "Hchain4".
         iDestruct(reach_last with "Hchain4 HR HNl4") as "[HNl4 Hcases]".
         iDestruct "Hcases" as "[%Heq4 | Hnext4]".
-        (*first cmpechg is successful*)
         ++ injection HT13eq as HT13eq.  rewrite <- HT13eq. rewrite Heq4.
-        wp_cmpxchg_suc.
+        wp_cmpxchg_suc.    (*first CAS (the case will be sucessful) this is the line after running it we need to proof that the
+        xs will be shifted to xs ++ [v] the moment we want to puth the (SOME "n") inside of the location the ("last" +ₗ #1) 
+        pointing to, we need to update the invariant. this update is called view shift. This step is a logical step (when the
+        invariant is open it doesn't matter how many logical steps we are doing, we can just do one actual step).
+        This line, the wp_cmpxchg_suc will run the actual step, following part will update the invariant*)
+
+
 (*
 ABSTRACT UPDATE AFTER THE SUCCESSFUL LINKING CAS
-PRE:
-- Hown4 is authoritative ghost state from the invariant.
-- Hfrag is this operation's fragment.
-- Validity forces both to agree on the old abstract list xs.
-ACTION:
-- Perform an excl_auth ghost update to xs ++ [v].
-- Convert the now-stable node/value and old-next facts to persistent assertions.
-POST:
-- Both authoritative and fragment ghost states describe xs ++ [v].
-- The concrete linked structure and equation d4 :: (xs ++ [v]) = ... are rebuilt
-  consistently with the newly linked node.
+This part is the section we update the invariant
+{{{●E xs * ◯E }}}
+Here is the place that we need to update the list inisde of invariant. we need to add the v to the list and
+the list will become from xs to xs::v
 *)
         (*update invariant*)
         iDestruct (own_valid_2 with "Hown4 Hfrag") as %Hag.
@@ -541,17 +536,10 @@ POST:
     wp_pures.
 (*
 PROGRAM LINE: CAS "tail" "last" "n";; #()
-PRE:
-- The new node has already been linked, so abstract enqueue is complete.
-- Tail may still point to the old node, or another thread may already have moved it.
-ACTION:
-- Try to advance tail to n.
-POST IF CAS SUCCEEDS:
-- Repartition the invariant so the concrete tail pointer advances by one node.
-- Abstract ghost contents stay xs ++ [v]; this CAS is NOT the linearization point.
-POST IF CAS FAILS:
-- Some interference already changed tail. Close the invariant unchanged and return
-  success anyway, because the first CAS already inserted v.
+  {isQueue root head tail γ xs ++ [v]}
+      CAS "tail" "last" "n"
+  {isQueue root head tail'(the tail swaped with n right now the tail will be n) γ xs ++ [v]}
+
 *)
     (*second CAS (the sucess case)*)
     wp_bind(CmpXchg #tail #l4 #n).
@@ -576,7 +564,9 @@ POST IF CAS FAILS:
     iModIntro.
     wp_pures.
     iApply "HQV".
-    unfold isQueue. iFrame. iFrame "#". done.
+    iModIntro.
+    unfold isQueue. iFrame. iFrame "#".
+
     -- (*second CAS is failed*)
       iMod ("Hclose5" with "[Hhead5 Htail5 HNl5 Hown5]") as "_".
       { iNext. rewrite /queueInv.
@@ -589,6 +579,7 @@ POST IF CAS FAILS:
       iApply "HQV".
       unfold isQueue.
       iFrame. exact.
+
       (*first cmpxchg is not sucessful*)
       ++ injection HT13eq as HT13eq.
         rewrite <- HT13eq.
@@ -607,20 +598,13 @@ POST IF CAS FAILS:
       iApply ("IH" with "Hfrag HQV Hn1 Hn2").
 (*
 PROGRAM BRANCH: match next with SOME "l"
-PRE:
-- The earlier load established td1.next = SOME n0.
 INTERPRETATION:
 - Another enqueue already linked a node after our observed tail, but tail may still
   be pointing to td1. This is the standard lagging-tail case.
 ACTION:
 - Revalidate tail. If it is still td1, CAS tail from td1 to n0 to help the other
   enqueue; otherwise do nothing.
-POST:
-- No abstract queue contents are changed by this helping CAS.
-- Regardless of CAS success/failure, retry our own insertion with IH and the same
-  private new node n.
 *)
-      (*the next of last is not null, it means that another cell is added to linked list before finilization of current one*)
     + iDestruct "Hnext" as (n0) "#Hn0".
       wp_load.
       iMod ("Hclose2" with "[Hhead2 Htail2 Hl2 Hown2]") as "_".
@@ -631,10 +615,16 @@ POST:
         }
         iModIntro.
      wp_let.
+
+(*Program Line: if: "last" = !"tail" 
+  {isQueue root head tail γ xs}
+      if: "last" = !"tail" 
+  {isQueue root head tail γ xs}
+*)
      wp_bind(! #tail)%E.
      iInv "Hinv" as (hd3 td3 l3 d3 lv3 gone3 ys3 zs3 xs3)
     "(>Hhead3 & >Htail3 & >#HLt3 & >#HLl3 & >#Hgone3 & >#Hlast3 & >HNl3 & >%Hdx3 & >Hown3)" "Hclose3".
-    wp_load.
+    wp_load. (*read the value for tail from the invariant*)
     iMod ("Hclose3" with "[Hhead3 Htail3 HNl3 Hown3]") as "_".
         { iNext. rewrite /queueInv.
           iExists hd3, td3, l3, d3, lv3, gone3, ys3, zs3, xs3.
@@ -643,8 +633,9 @@ POST:
         }
     iModIntro.
     wp_pures.
-    case_bool_decide as Heq13.
-    wp_pures.
+    case_bool_decide as Heq13. (*Doing the case analysis on the  "last" = !"tail" *)
+    wp_pures. (*we will do the third CAS op*)
+    (*Program Line: CAS "tail" "last" "l"*)
       ++ wp_bind(CmpXchg #tail #td1 #n0).
         iInv "Hinv" as (hd4 td4 l4 d4 lv4 gone4 ys4 zs4 xs4)
         "(>Hhead4 & >Htail4 & >#HLt4 & >#HLl4 & >#Hgone4 & >#Hlast4 & >HNl4 & >%Hdx4 & >Hown4)" "Hclose4".
@@ -654,7 +645,7 @@ POST:
             - (* zs4 = []: l4 = td1, so (td1+1) ↦ NONE, contradicting Hn0 *)
               iDestruct "HLl4" as %->.
               iDestruct (pointsto_agree with "HNl4 Hn0") as %Hag.
-              simplify_eq.
+              simplify_eq. (*the first case is imposible*)
             - (* zs4 = z :: zs' *)
               simpl. iDestruct "HLl4" as (m) "(Hz & Hzn & Hrest)".
               iDestruct (pointsto_agree with "Hzn Hn0") as %Hag.
@@ -678,6 +669,9 @@ POST:
       ++ wp_pures.
         iApply ("IH" with "Hfrag HQV Hn1 Hn2").
 Qed.
+
+
+
 (*
 Proof guide — deq_spec / dequeue
 ================================
@@ -703,6 +697,10 @@ Lemma deq_spec (root head tail : loc) (γ : gname)
                   ⌜xs = v :: xs'⌝ ∗ own γ (●E (xs' : leibnizO (list val))) ∗ Q (SOMEV v)) )) }}}
     deq (#head, #tail)
   {{{ w, RET w; Q w }}}.
+
+
+
+
   iIntros "%φ HQ HQV".
   unfold deq.
   wp_pures.
@@ -820,5 +818,6 @@ the comments below explain those additional proof steps without adding missing p
   }
   iModIntro.
   wp_let.
-  (* The uploaded deq proof ends here. Close the unfinished proof without inventing missing proof steps. *)
+  wp_apply(wp_resolve with "Hp"); first done.
+  wp_pures.
 Admitted.
