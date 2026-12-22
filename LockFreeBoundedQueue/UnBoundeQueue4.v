@@ -298,7 +298,6 @@ Proof.
 
     (* let: "tail" := Snd !"queue" in *)
     wp_let.
-    wp_pures.
     wp_load. 
     wp_pures.
 
@@ -486,3 +485,16 @@ Proof.
        (* "insert" #() *)
        iApply ("IH" with "HP HΦ Hn1 Hn2").
 Qed.
+
+Lemma dequeue_spec v_q (G : Qgnames) (P : iProp Σ) (Q : val -> iProp Σ):
+  □(∀xs_v, (G.(γ_Abst) ⤇● xs_v ∗ P
+              ={⊤ ∖ ↑M}=∗
+              ▷ (( ⌜xs_v = []⌝ ∗ G.(γ_Abst) ⤇● xs_v ∗ Q NONEV) ∨
+              (∃v xs_v', ⌜xs_v = xs_v' ++ [v]⌝ ∗ G.(γ_Abst) ⤇● xs_v' ∗ Q (SOMEV v)))
+            )
+   )
+  -∗
+  {{{ isQueue v_q G ∗ P }}}
+    deq v_q
+  {{{ w, RET w; Q w }}}.
+Proof.
