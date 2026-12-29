@@ -1,6 +1,3 @@
-n -> none so n is last
-or 
-n -> some(n') n is a node inside of list
+Why we need the reach_last: assume we read the tail and in the next line we want to read tail + 1 how should I be sure this tail is as same as the previous one (there is a chance threads switched and another thread change the value). So I need to do induction on tail when the tail is still equal to other tail(the tail from tail + 1). But How can I do it? I can open the invariant read the tail inside of invariant, check if the tail that I have is still the same tail(is it still persistence or not) if that is the same again I can't do anything because there is chance that another thread change value after checking, so I need to do some logical steps to reach to last point and from the last point do the induction and after induction read load the data (try to make it simple but the wording even sounds weird to me). 
+I don't understand that reasoning - in particular, I don't see why there is an induction involved here.  Algorithms like M&S queue use quite subtle reasoning about values read to check that value are still valid.  I'm not sure if that's what's happening here - you might want to read a good explanation of the algorithm to check.
 
-l = v and (l + 1) -> none ->
-n = l or n = Some(n')

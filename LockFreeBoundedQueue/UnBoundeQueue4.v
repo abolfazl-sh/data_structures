@@ -49,13 +49,12 @@ Definition enq : val :=
 
 Definition deq : val :=
   rec: "deq" "queue" :=
-    let: "head" := Fst "queue" in
-    let: "tail" := Snd "queue" in
+    let: "head" := Fst ! "queue" in
+    let: "tail" := Snd ! "queue" in
     let: "first" := !"head" in
     let: "last" := !"tail" in
-    let: "p" := NewProph in
     let: "next" := !("first" +ₗ #1) in
-    if: "first" = Resolve(!"head") "p" #() then
+    if: "first" = ! "head" then
       if: "first" = "last" then
         match: "next" with
           NONE => NONE
@@ -209,6 +208,10 @@ Lemma isLL_and_chain : ∀ xs,
   isLL xs ∗ isLL_chain xs.
 Admitted.
 
+Lemma chain_last_next (ys : list loc) (n x : loc):
+  isLL_chain (ys ++ [n; x]) -∗ (x +ₗ 1) ↦□ SOMEV #n.
+Admitted.
+
 Definition isLast {A} (x : A) xs := ∃ xs_rest, xs = x :: xs_rest.
 
 Notation "x ⤏ γ" := (own γ (◯ {[x]}))
@@ -219,6 +222,11 @@ Notation "γ ↣ x" := (∃s, own γ (● s) ∗ [∗ set] x_m ∈ s, reach x_m 
 
 Notation "γ ⤇● xs_v" := (own γ (●F (to_agree xs_v)))
   (at level 20, format "γ  ⤇● xs_v") : bi_scope.
+
+Lemma reach_refl (x : loc) (v : val) :
+x ↦□ v -∗ x ⤳ x.
+Proof.
+Admitted.
 
 Lemma Abs_Reach_Concr: ∀ x_n x_m γ_m,
   x_n ⤏ γ_m -∗
@@ -498,3 +506,215 @@ Lemma dequeue_spec v_q (G : Qgnames) (P : iProp Σ) (Q : val -> iProp Σ):
     deq v_q
   {{{ w, RET w; Q w }}}.
 Proof.
+  iIntros "#Hvs" (φ) " !> [#Hq HP] Hφ".
+  unfold isQueue.
+  iDestruct "Hq" as (l_queue l_head l_tail) "[%Hvq [Hlq Hinv]]".
+  unfold deq.
+  wp_pures.
+  iLöb as "IH".
+  rewrite  Hvq.
+  wp_load.
+  wp_pures.
+  wp_load.
+  wp_pures.
+  wp_bind(! #l_head)%E.
+
+  iInv "Hinv" as "(%xs_v & HγAbst & %xs & %xs_queue & %x_head & %x_tail & %x_last & >%Hxs_eq & HisLL_xs & >%HisLast_xlast & >#Hvals & >Hl_head & >Hl_tail & HγHead_ap_xhead & >#Hxhead_ar_γTail & HγTail_ap_xtail & >#Hxtail_ar_γLast & HγLast_ap_xlast)"  "Hclose".
+  wp_load.
+  iDestruct (Abs_Reach_Concr with "Hxhead_ar_γTail HγTail_ap_xtail") as "[#Hht HγTail_ap_xtail]".
+  iDestruct (reach_from_is_node with "Hht") as (w) "#Hxhead_node".
+  iPoseProof(reach_refl with "Hxhead_node") as "#Hrefl".
+  iMod (Abs_Reach_Abs with "Hrefl HγHead_ap_xhead") as "[#Hxhead_γHead HγHead_ap_xhead]".
+  iMod("Hclose" with "[HγAbst HisLL_xs Hl_head Hl_tail HγHead_ap_xhead HγTail_ap_xtail HγLast_ap_xlast]" ) as "_".
+  {
+    iNext. 
+    unfold queue_invariant.
+    iExists xs_v.
+    iFrame.
+    iExists xs_queue.
+    iFrame "∗ #".
+    iPureIntro.
+    split; done.
+
+  }
+  iModIntro.
+  wp_let.
+
+  wp_bind(! #l_tail)%E.
+  iInv "Hinv" as "(%xs_v2 & HγAbst2 & %xs2 & %xs_queue2 & %x_head2 & %x_tail2 & %x_last2 & >%Hxs_eq2 & HisLL_xs2 & >%HisLast_xlast2 & >#Hvals2 & >Hl_head2 & >Hl_tail2 & HγHead_ap_xhead2 & >#Hxhead_ar_γTail2 & HγTail_ap_xtail2 & >#Hxtail_ar_γLast2 & HγLast_ap_xlast2)"  "Hclose2".
+  wp_load.
+  iMod("Hclose2" with "[HγAbst2 HisLL_xs2 Hl_head2 Hl_tail2 HγHead_ap_xhead2 HγTail_ap_xtail2 HγLast_ap_xlast2]" ) as "_".
+  {
+    iNext.
+    unfold queue_invariant.
+    iExists xs_v2.
+    iFrame.
+    iExists xs_queue2.
+    iFrame "∗ #".
+    iPureIntro.
+    split; done.
+  }
+  iModIntro.
+  wp_let.
+  wp_pures.
+  wp_bind(! #(x_head +ₗ 1))%E.
+  iInv "Hinv" as "(%xs_v3 & HγAbst3 & %xs3 & %xs_queue3 & %x_head3 & %x_tail3 & %x_last3 & >%Hxs_eq3 & HisLL_xs3 & >%HisLast_xlast3 & >#Hvals3 & >Hl_head3 & >Hl_tail3 & HγHead_ap_xhead3 & >#Hxhead_ar_γTail3 & HγTail_ap_xtail3 & >#Hxtail_ar_γLast3 & HγLast_ap_xlast3)"  "Hclose3".
+    iAssert (▷ (x_head ⤳ x_head3 ∗ γ_Head G ↣ x_head3))%I with "[HγHead_ap_xhead3]" as "[#H13 HγHead_ap_xhead3]".
+  {iNext. iApply (Abs_Reach_Concr with "Hxhead_γHead HγHead_ap_xhead3"). }
+  iAssert(▷ ((⌜x_head = x_head3⌝) ∨ (∃ v : loc, (x_head +ₗ 1) ↦□ SOMEV #v ∗ v ⤳ x_head3)))%I as "Hcase3".
+  {
+    iNext. iApply(reach_case with "H13").
+  }
+  iDestruct "Hcase3" as "[>%Heq | Hneq]".
+  + subst.
+  destruct xs_queue3 as [|x rest]; simpl.
+    - iDestruct "HisLL_xs3" as "[Hhead3next #Hhead3]".
+    wp_load.
+    iMod("Hclose3" with "[HγAbst3 Hhead3next Hhead3 Hl_head3 Hl_tail3 HγHead_ap_xhead3 HγTail_ap_xtail3 HγLast_ap_xlast3]" ) as "_".
+    {iNext. unfold queue_invariant.
+      iExists xs_v3.
+      iFrame.
+      iExists [x_head3], [].
+      iFrame "∗ #".
+      iPureIntro.
+      split.
+      + reflexivity.
+      + simpl in HisLast_xlast3.
+      done.
+    }
+    iModIntro.
+    wp_let. 
+    wp_bind(! #l_head)%E.
+    iInv "Hinv" as "(%xs_v4 & HγAbst4 & %xs4 & %xs_queue4 & %x_head4 & %x_tail4 & %x_last4 & >%Hxs_eq4 & HisLL_xs4 & >%HisLast_xlast4 & >#Hvals4 & >Hl_head4 & >Hl_tail4 & HγHead_ap_xhead4 & >#Hxhead_ar_γTail4 & HγTail_ap_xtail4 & >#Hxtail_ar_γLast4 & HγLast_ap_xlast4)"  "Hclose4".
+    wp_load.
+    iMod("Hclose4" with "[HγAbst4 HisLL_xs4 Hl_head4 Hl_tail4 HγHead_ap_xhead4 HγTail_ap_xtail4 HγLast_ap_xlast4]" ) as "_".
+    {
+      iNext. unfold queue_invariant.
+      iExists xs_v4.
+      iFrame.
+      iExists xs_queue4.
+      iFrame "∗ #".
+      iPureIntro.
+      done.
+    }
+    iModIntro.
+    wp_pures.
+    case_bool_decide as Heq4.
+    wp_pures.
+    case_bool_decide as Heq4'.
+    ++ wp_pures.
+      iModIntro.
+      admit. 
+    ++ wp_pures. iApply("IH" with "HP Hφ").
+    ++ wp_pures. iApply("IH" with "HP Hφ").
+    - iAssert(▷ isLL((x :: rest) ++ [x_head3]))%I
+    with "[HisLL_xs3]" as "HisLL_xs3".
+    {iNext. done. }
+    unfold isLL.
+    iDestruct "HisLL_xs3" as "[Htail3 #Hrest3]".
+    unfold isLL_chain.
+    destruct (@exists_last _ (x :: rest)) as (ys & n & Hys); first done.
+    iAssert (▷ (x_head3 +ₗ 1) ↦□ SOMEV #n )%I with "[Hrest3]" as "Hheadnext3" .
+    {
+      iNext. iApply(chain_last_next ys n x_head3).
+      replace(ys ++ [n; x_head3]) with ((x :: rest) ++ [x_head3]) by (rewrite Hys -app_assoc //).
+      iExact "Hrest3".
+    }
+    wp_load.
+    iMod ("Hclose3" with "[HγAbst3 Htail3 Hl_head3 Hl_tail3 HγHead_ap_xhead3 HγTail_ap_xtail3 HγLast_ap_xlast3]") as "_".
+    {
+      iNext. unfold queue_invariant.
+      iExists xs_v3.
+      iFrame.
+      iExists ((x :: rest) ++ [x_head3]), (x :: rest).
+      iFrame "∗ #".
+      iPureIntro.
+      split.
+      - reflexivity.
+      - done.       
+    }
+    iModIntro.
+    wp_let.
+    wp_bind(! #(l_head))%E.
+    iInv "Hinv" as "(%xs_v5 & HγAbst5 & %xs5 & %xs_queue5 & %x_head5 & %x_tail5 & %x_last5 & >%Hxs_eq5 & HisLL_xs5 & >%HisLast_xlast5 & >#Hvals5 & >Hl_head5 & >Hl_tail5 & HγHead_ap_xhead5 & >#Hxhead_ar_γTail5 & HγTail_ap_xtail5 & >#Hxtail_ar_γLast5 & HγLast_ap_xlast5)"  "Hclose5".
+    wp_load.
+    iMod("Hclose5" with "[HγAbst5 HisLL_xs5 Hl_head5 Hl_tail5 HγHead_ap_xhead5 HγTail_ap_xtail5 HγLast_ap_xlast5]" ) as "_".
+    {
+      iNext. unfold queue_invariant.
+      iExists xs_v5. iFrame.
+      iExists xs_queue5.
+      iFrame "∗ #".
+      iPureIntro.
+      split; done.
+    }
+
+   iModIntro.
+   wp_pures.
+   case_bool_decide as Heq5.
+   -- wp_pures. 
+      case_bool_decide as Heq5'.
+      ++ wp_pures.
+        wp_bind(CmpXchg #l_tail #x_tail2 #n)%E.
+        iInv "Hinv" as "(%xs_v6 & HγAbst6 & %xs6 & %xs_queue6 & %x_head6 & %x_tail6 & %x_last6 & >%Hxs_eq6 & HisLL_xs6 & >%HisLast_xlast6 & >#Hvals6 & >Hl_head6 & >Hl_tail6 & HγHead_ap_xhead6 & >#Hxhead_ar_γTail6 & HγTail_ap_xtail6 & >#Hxtail_ar_γLast6 & HγLast_ap_xlast6)"  "Hclose6".
+        wp_cmpxchg as Hsuc | Hfail.
+        iDestruct (Abs_Reach_Concr with "Hxtail_ar_γLast6 HγLast_ap_xlast6")
+          as "[#Hreach_last HγLast_ap_xlast6]".         
+        iDestruct (reach_case with "Hreach_last") as "[%Heq6 | Hxeq6]".
+          --- subst. 
+          destruct HisLast_xlast6 as [rest6 HisLast_xlast6].
+          rewrite HisLast_xlast6.
+          iDestruct "HisLL_xs6" as "[Hnone _]".
+          simplify_eq.
+          iDestruct(pointsto_agree with "Hheadnext3 Hnone") as %?.
+          discriminate H.
+          --- iDestruct "Hxeq6" as (p) "[Htailnext6 Htailnextvalue6]". 
+              simplify_eq. subst.
+              iDestruct(pointsto_agree with "Htailnext6 Hheadnext3") as "%Hpn".
+              simplify_eq.
+              iMod(Abs_Reach_Abs with "Htailnextvalue6 HγLast_ap_xlast6") as "[Hlastn HγLast_ap_xlast6]".
+              iDestruct(reach_from_is_node with "Htailnextvalue6") as (w_n) "#Hnewnode".
+              iPoseProof (reach_one_step x_head5 n w w_n
+                with "Hxhead_node Hnewnode Htailnext6") as "#Hstep".
+              iMod (Abs_Reach_Advance with "HγTail_ap_xtail6 Hstep")
+                  as "[HγTail_ap_xtail6 _]".
+              iMod (Abs_Reach_Abs with "Htailnextvalue6 HγLast_ap_xlast6")
+                as "[#Hlastn2 HγLast_ap_xlast6]".
+        iMod("Hclose6" with "[HγAbst6 HisLL_xs6 Hl_head6 Hl_tail6 HγHead_ap_xhead6 HγTail_ap_xtail6 HγLast_ap_xlast6]" ) as "_".
+        {
+         iNext. unfold queue_invariant.
+         iExists xs_v6.
+         iFrame "HγAbst6". 
+         iExists (xs_queue6 ++ [x_head6]), xs_queue6, x_head6, n, x_last6.
+         iFrame "∗ #".
+         iPureIntro.
+          split; done.
+        }
+        iModIntro.
+        wp_pures.
+        iApply ("IH" with "HP Hφ").
+        
+        --- iMod ("Hclose6" with "[HγAbst6 HisLL_xs6 Hl_head6 Hl_tail6 HγHead_ap_xhead6 HγTail_ap_xtail6 HγLast_ap_xlast6]") as "_".
+        {
+          iNext. unfold queue_invariant.
+          iExists xs_v6.
+          iFrame "∗ #".
+          iPureIntro.
+          split; done. 
+          
+          }
+          iModIntro.
+          wp_pures.
+          iApply ("IH" with "HP Hφ").
+        ++ admit.
+        -- wp_pures. iApply ("IH" with "HP Hφ").
+        +admit.
+        
+
+
+
+
+
+
+
+
+
